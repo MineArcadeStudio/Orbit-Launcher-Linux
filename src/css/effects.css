@@ -1,0 +1,17 @@
+/* Glass effects: Off (Settings > Appearance; the default on Linux, see js/effects.js).
+   Every backdrop blur goes, including the animated ones on the splash, onboarding and update screens,
+   and the translucent panels become solid so text stays readable over the landscape without the blur.
+   The same colours as the system's "reduce transparency" look (shell.css). Loaded last on purpose. */
+:root[data-reduce-effects] { --glass-blur: none; --panel: #2c4136; --float: #263e32; }
+:root[data-reduce-effects][data-theme='light'] { --panel: #e8f0e6; --float: #eef6ee; }
+
+:root[data-reduce-effects] *,
+:root[data-reduce-effects] *::before,
+:root[data-reduce-effects] *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+:root[data-reduce-effects] :is(.menu, .modal, .toast, .home-side, .page:not(.page-play):not(.page-updates), .onboarding-card, .progress-footer, .startup-status) { background: var(--float); }
+:root[data-reduce-effects] :is(.nav-tabs, .account-btn, .brand-subtitle, .topbar-status > .chip:first-child, .topbar-status .chip.is-live, .window-controls) { background: var(--float); }
+:root[data-reduce-effects] .modal-backdrop { background: rgba(9,24,19,.5); }
+
+/* Soft glows drawn with filter: blur() on the splash and update screens: a plain gradient looks the same. */
+:root[data-reduce-effects] :is(.splash-glow, .su-glow, .advent-door-glow) { filter: none; }

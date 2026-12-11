@@ -10,6 +10,8 @@ import { checkForUpdates, installUpdate, relaunchApp } from '../updater.js';
 import { getLogs } from '../report.js';
 import { setVoicePrefs, voiceDevices, voicePrefs } from '../party.js';
 import { animateSurface, applyMotion, motionPreference } from '../motion.js';
+import { applyEffects, effectsPreference } from '../effects.js';
+import { isLinux } from '../platform.js';
 
 const JAVA_MAJORS = [8, 16, 17, 21, 25];
 const RELEASES_URL = 'https://github.com/MineArcadeStudio/Orbit-Launcher/releases/latest';
@@ -163,6 +165,17 @@ function mount(root, initialPanel, close) {
             <div class="accent-choices" role="radiogroup" aria-label="Animations">
               ${[['on', 'On'], ['off', 'Off'], ['system', 'Match Windows']].map(
                 ([id, label]) => html`<button class="accent-choice ${motionPreference() === id ? 'active' : ''}" role="radio" aria-checked="${motionPreference() === id}" data-motion-choice="${id}">
+                  <span>${label}</span>
+                </button>`,
+              )}
+            </div>
+          </div>
+          <div style="margin-top:28px">
+            <h3 style="font-size:14px">Glass effects</h3>
+            <p class="small muted" style="margin:4px 0 12px">Panels, menus and dialogs blur the landscape behind them. Turn this off for solid panels and smoother scrolling on slower graphics${isLinux ? ' (off by default on Linux, where the blur is costly)' : ''}.</p>
+            <div class="accent-choices" role="radiogroup" aria-label="Glass effects">
+              ${[['on', 'On'], ['off', 'Off']].map(
+                ([id, label]) => html`<button class="accent-choice ${effectsPreference() === id ? 'active' : ''}" role="radio" aria-checked="${effectsPreference() === id}" data-effects-choice="${id}">
                   <span>${label}</span>
                 </button>`,
               )}
@@ -636,6 +649,11 @@ function mount(root, initialPanel, close) {
     const motion = target.closest('[data-motion-choice]');
     if (motion) {
       applyMotion(motion.dataset.motionChoice);
+      return draw();
+    }
+    const effects = target.closest('[data-effects-choice]');
+    if (effects) {
+      applyEffects(effects.dataset.effectsChoice);
       return draw();
     }
 
