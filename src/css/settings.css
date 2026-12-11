@@ -112,6 +112,8 @@
   position: sticky;
   bottom: 0;
   z-index: 2;
+  /* Opaque under its tint: the settings scroll beneath this bar and showed through it. */
+  background: linear-gradient(var(--bg-2), var(--bg-2)), var(--float);
 }
 
 /* ---------- Sections & rows ---------- */
