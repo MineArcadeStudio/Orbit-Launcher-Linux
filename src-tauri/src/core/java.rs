@@ -5,7 +5,10 @@
 //!   2. a launcher-managed runtime under `<root>/java`
 //!   3. `JAVA_HOME`
 //!   4. `java` on `PATH`
-//!   5. well-known install locations per OS
+//!   5. well-known install locations per OS (on Linux also SDKMAN, IntelliJ, asdf, mise and
+//!      Gradle downloads, and the official launcher's runtimes)
+//!
+//! Candidates that are the same file (symlinks, alternatives) are only probed once.
 //!
 //! Installation uses Mojang's public runtime manifest, which is exactly what the
 //! official launcher downloads, so we get a Java build Mojang has validated
@@ -231,6 +234,13 @@ fn common_candidates() -> Vec<(PathBuf, &'static str)> {
         out.push((PathBuf::from(java_home).join("bin").join(bin), "JAVA_HOME"));
     }
 
+    // `java` on PATH: NixOS/Guix profiles, ~/.local/bin, Homebrew on Linux, distro alternatives, ...
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            out.push((dir.join(bin), "PATH"));
+        }
+    }
+
     if cfg!(windows) {
         for root in [
             r"C:\Program Files\Java",
@@ -285,10 +295,37 @@ fn common_candidates() -> Vec<(PathBuf, &'static str)> {
             "common",
         ));
     } else {
-        for root in ["/usr/lib/jvm", "/usr/java", "/opt/java"] {
-            if let Ok(entries) = std::fs::read_dir(root) {
+        let home = dirs::home_dir();
+        let mut roots: Vec<PathBuf> = ["/usr/lib/jvm", "/usr/lib64/jvm", "/usr/java", "/opt/java", "/opt/jdk", "/opt"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        if let Some(home) = &home {
+            // Version managers and IDE downloads: SDKMAN, IntelliJ, asdf, mise, Gradle toolchains.
+            for dir in [
+                ".sdkman/candidates/java",
+                ".jdks",
+                ".asdf/installs/java",
+                ".local/share/mise/installs/java",
+                ".gradle/jdks",
+            ] {
+                roots.push(home.join(dir));
+            }
+        }
+        for root in roots {
+            if let Ok(entries) = std::fs::read_dir(&root) {
                 for entry in entries.flatten() {
                     out.push((entry.path().join("bin").join(bin), "common"));
+                }
+            }
+        }
+        // The official launcher's runtimes: ~/.minecraft/runtime/<component>/linux/<component>/bin/java.
+        if let Some(home) = &home {
+            for component in std::fs::read_dir(home.join(".minecraft").join("runtime")).into_iter().flatten().flatten() {
+                for platform in std::fs::read_dir(component.path()).into_iter().flatten().flatten() {
+                    for inner in std::fs::read_dir(platform.path()).into_iter().flatten().flatten() {
+                        out.push((inner.path().join("bin").join(bin), "common"));
+                    }
                 }
             }
         }
@@ -296,6 +333,19 @@ fn common_candidates() -> Vec<(PathBuf, &'static str)> {
     }
 
     out
+}
+
+/// Drop candidates that don't exist and ones that are the same file as an earlier candidate: on Linux
+/// `/usr/bin/java`, `/etc/alternatives/java`, `/usr/lib/jvm/default-java` and the versioned folder are
+/// often one Java, and SDKMAN's `current` points at another entry. The first (most specific) source wins,
+/// and each Java is started only once to read its version.
+fn dedup_candidates(candidates: Vec<(PathBuf, &'static str)>) -> Vec<(PathBuf, &'static str)> {
+    let mut seen = std::collections::HashSet::new();
+    candidates
+        .into_iter()
+        .filter(|(path, _)| path.is_file())
+        .filter(|(path, _)| seen.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.clone())))
+        .collect()
 }
 
 /// Find a Java runtime that satisfies `required`, preferring `explicit_path`.
@@ -311,6 +361,7 @@ pub async fn detect(
     }
     candidates.extend(managed_candidates(paths));
     candidates.extend(common_candidates());
+    let candidates = dedup_candidates(candidates);
 
     // Probes are cheap; run them concurrently and pick the best match.
     let mut found: Vec<JavaRuntime> = vec![];
@@ -360,6 +411,7 @@ pub async fn for_installer(http: &reqwest::Client, paths: &AppPaths, sink: Progr
 pub async fn list(paths: &AppPaths) -> Vec<JavaRuntime> {
     let mut candidates = managed_candidates(paths);
     candidates.extend(common_candidates());
+    let candidates = dedup_candidates(candidates);
 
     let mut found: Vec<JavaRuntime> = vec![];
     let probes = candidates
@@ -593,5 +645,35 @@ mod suits_tests {
         assert!(suits(17, 17));
         assert!(!suits(16, 17));
         assert!(suits(11, 0));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod candidate_tests {
+    use super::dedup_candidates;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_same_java_is_probed_once_under_its_first_name() {
+        let dir = std::env::temp_dir().join(format!("orbit-java-dedup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("jdk-21/bin")).unwrap();
+        let real = dir.join("jdk-21/bin/java");
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink(&real, dir.join("java")).unwrap();
+        std::os::unix::fs::symlink(dir.join("jdk-21"), dir.join("default-java")).unwrap();
+
+        let candidates = vec![
+            (dir.join("java"), "PATH"),
+            (dir.join("missing/bin/java"), "common"),
+            (dir.join("default-java/bin/java"), "common"),
+            (real.clone(), "common"),
+        ];
+        let kept = dedup_candidates(candidates);
+        assert_eq!(kept, vec![(dir.join("java"), "PATH")], "one entry per real file, the first source wins");
+
+        let none: Vec<(PathBuf, &str)> = dedup_candidates(vec![(dir.join("nope"), "common")]);
+        assert!(none.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
