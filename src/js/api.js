@@ -6,7 +6,7 @@
 //   Instance { id, name, icon, gameVersion, loader, loaderVersion, group, tags, created, lastPlayed,
 //              playTimeSecs, notes, settings: InstanceSettings, installedProjects: InstalledProject[] }
 //   InstanceSettings { memoryMin, memoryMax, jvmArgs[], gameArgs[], javaPath, gameDir, width, height,
-//                      fullscreen, quickPlay: QuickPlay, env: [k, v][] }
+//                      fullscreen, quickPlay: QuickPlay, env: [k, v][], launchWrapper (Linux) }
 //   QuickPlay { type: 'none' | 'multiplayer' | 'singleplayer' | 'singleplayerContinue', address?, world? }
 //   PublicAccount { uuid, username, kind, skinUrl, active }
 //   Settings { javaPath, defaultMemoryMin, defaultMemoryMax, defaultJvmArgs[], concurrentDownloads,
@@ -259,7 +259,7 @@ export const security = {
 export const system = {
   getSettings: () => invoke('settings_get'),
   saveSettings: (settings) => invoke('settings_save', { settings }),
-  /** AppInfo { name, version, os, arch, dataDir, instancesDir, javaDir, cacheDir, modrinthApiUrl } */
+  /** AppInfo { name, version, os, arch, dataDir, instancesDir, javaDir, cacheDir, modrinthApiUrl, gamemode, mangohud } */
   appInfo: () => invoke('app_info'),
   reveal: (path) => invoke('system_reveal', { path }),
   openUrl: (url) => invoke('system_open_url', { url }),

@@ -43,6 +43,7 @@ pub struct Settings {
     /// Start games tuned for frame rate: above-normal priority, the NVIDIA driver's
     /// Minecraft profile, and no Sodium workaround that turns the driver's threading off
     /// (see `launch::apply_performance`).
+    /// On Linux: run the game through Feral GameMode (`gamemoderun`) when it's installed.
     #[serde(default = "default_true")]
     pub performance_launch: bool,
     /// Run Minecraft as a borderless window covering the whole screen instead of exclusive fullscreen
@@ -53,9 +54,17 @@ pub struct Settings {
     /// `commands::performance::prepare_launch`) and run Java with a garbage collector tuned for games.
     #[serde(default = "default_true")]
     pub auto_fps: bool,
-    /// Ask Windows to run the game on the high-performance graphics card (see `gpu`).
+    /// Ask Windows to run the game on the high-performance graphics card (see `gpu`); on Linux, PRIME
+    /// render offload on machines with two cards (see `linux_launch::offload_env`).
     #[serde(default = "default_true")]
     pub fast_gpu: bool,
+    /// Linux: a command every game is started through, e.g. `prime-run` or `obs-gamecapture`
+    /// (see `linux_launch::wrapper_prefix`). An instance's own wrapper replaces it.
+    #[serde(default)]
+    pub launch_wrapper: String,
+    /// Linux: show the MangoHud overlay (frame rate, CPU/GPU load) in game when MangoHud is installed.
+    #[serde(default)]
+    pub mangohud: bool,
     /// One set of game settings (options.txt) for every instance (see `options_sync`).
     #[serde(default)]
     pub sync_game_options: bool,
@@ -111,6 +120,8 @@ impl Default for Settings {
             borderless_game: false,
             auto_fps: true,
             fast_gpu: true,
+            launch_wrapper: String::new(),
+            mangohud: false,
             sync_game_options: false,
             beta_tester: default_beta_tester(),
         }

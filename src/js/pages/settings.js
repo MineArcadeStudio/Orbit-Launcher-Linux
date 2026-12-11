@@ -11,7 +11,7 @@ import { getLogs } from '../report.js';
 import { setVoicePrefs, voiceDevices, voicePrefs } from '../party.js';
 import { animateSurface, applyMotion, motionPreference } from '../motion.js';
 import { applyEffects, effectsPreference } from '../effects.js';
-import { isLinux } from '../platform.js';
+import { isLinux, isWindows } from '../platform.js';
 
 const JAVA_MAJORS = [8, 16, 17, 21, 25];
 const RELEASES_URL = 'https://github.com/MineArcadeStudio/Orbit-Launcher/releases/latest';
@@ -163,7 +163,7 @@ function mount(root, initialPanel, close) {
             <h3 style="font-size:14px">Animations</h3>
             <p class="small muted" style="margin:4px 0 12px">Page changes, lists and buttons move smoothly. Turn them off to keep everything still.</p>
             <div class="accent-choices" role="radiogroup" aria-label="Animations">
-              ${[['on', 'On'], ['off', 'Off'], ['system', 'Match Windows']].map(
+              ${[['on', 'On'], ['off', 'Off'], ['system', isWindows ? 'Match Windows' : 'Match system']].map(
                 ([id, label]) => html`<button class="accent-choice ${motionPreference() === id ? 'active' : ''}" role="radio" aria-checked="${motionPreference() === id}" data-motion-choice="${id}">
                   <span>${label}</span>
                 </button>`,
@@ -197,9 +197,20 @@ function mount(root, initialPanel, close) {
             ${toggle('keepLauncherOpen', 'Keep launcher open', 'Keep Orbit Launcher available while Minecraft is running. When off, it minimizes instead.')}
             ${toggle('orbitInEveryInstance', 'Orbit Client in every instance', 'Add Orbit Client and Fabric API to Fabric instances on supported Minecraft versions when they launch. Delete or disable it in an instance to keep it out of that one.')}
             ${toggle('autoFps', 'Automatic FPS boost', 'When an instance starts, add the free mods that make Minecraft run much faster (Sodium or Embeddium, Lithium, FerriteCore, ModernFix, Entity Culling, More Culling, ImmediatelyFast, Dynamic FPS), only in versions made for that Minecraft version and loader, and run Java with memory clean-up tuned for games. Modpacks and instances that already have Sodium, OptiFine or another renderer are left as they are, and a mod you delete is never added back.')}
-            ${toggle('fastGpu', 'Use the fast graphics card', 'On laptops with two graphics cards, ask Windows to run Minecraft on the high-performance one instead of the power-saving one. Same as choosing High performance for Java in Windows graphics settings; a choice you already made there is kept.')}
-            ${toggle('performanceLaunch', 'Performance launch', 'Start Minecraft at above-normal priority and with the NVIDIA driver\'s Minecraft profile, and on NVIDIA cards turn off the Sodium workaround that disables the driver\'s threading. Turn off if the game crashes or stutters on start.')}
-            ${toggle('borderlessGame', 'Borderless fullscreen', 'Play Minecraft in a borderless window that fills your screen. Alt+Tab and the Windows key switch away instantly, with no black flicker. F11 in game still switches to Minecraft’s own fullscreen.')}
+            ${isLinux
+              ? toggle('fastGpu', 'Use the fast graphics card', 'On laptops with two graphics cards, run Minecraft on the more powerful one (PRIME render offload: NVIDIA’s offload variables with the NVIDIA driver, DRI_PRIME=1 otherwise). Computers with one card are unaffected, and a variable you set yourself wins.')
+              : toggle('fastGpu', 'Use the fast graphics card', 'On laptops with two graphics cards, ask Windows to run Minecraft on the high-performance one instead of the power-saving one. Same as choosing High performance for Java in Windows graphics settings; a choice you already made there is kept.')}
+            ${isLinux
+              ? toggle('performanceLaunch', 'Performance launch', store.state.info?.gamemode
+                ? 'Run Minecraft through Feral GameMode (gamemoderun), which raises its priority and puts the CPU in performance mode while you play.'
+                : 'Run Minecraft through Feral GameMode, which raises its priority and puts the CPU in performance mode while you play. GameMode isn’t installed: install the “gamemode” package to use this.')
+              : toggle('performanceLaunch', 'Performance launch', 'Start Minecraft at above-normal priority and with the NVIDIA driver\'s Minecraft profile, and on NVIDIA cards turn off the Sodium workaround that disables the driver\'s threading. Turn off if the game crashes or stutters on start.')}
+            ${isLinux ? '' : toggle('borderlessGame', 'Borderless fullscreen', 'Play Minecraft in a borderless window that fills your screen. Alt+Tab and the Windows key switch away instantly, with no black flicker. F11 in game still switches to Minecraft’s own fullscreen.')}
+            ${isLinux && store.state.info?.mangohud ? toggle('mangohud', 'MangoHud overlay', 'Show MangoHud’s overlay in game: frame rate, frame times, and CPU and GPU load. Shift+F12 hides it while playing.') : ''}
+            ${isLinux ? html`<div class="settings-row">
+              <span class="grow"><b>Launch wrapper</b><small>A command every game starts through, such as prime-run, obs-gamecapture or gamescope -f --. Quotes work like in a terminal; an instance can set its own.</small></span>
+              <input class="input mono settings-server" data-key="launchWrapper" value="${draft.launchWrapper ?? ''}" placeholder="None" spellcheck="false">
+            </div>` : ''}
             ${toggle('discordRichPresence', 'Discord Rich Presence', 'Show the instance you’re playing on your Discord profile while Discord is open.')}
             <div class="settings-row">
               <span class="grow"><b>Concurrent downloads</b><small>How many files to fetch in parallel.</small></span>

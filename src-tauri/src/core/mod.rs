@@ -27,6 +27,7 @@ pub mod import;
 pub mod instance;
 pub mod java;
 pub mod launch;
+pub mod linux_launch;
 pub mod minecraft;
 pub mod modpack;
 pub mod options_sync;

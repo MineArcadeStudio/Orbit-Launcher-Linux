@@ -3,6 +3,7 @@
 // memory, Window, Launch). Changes save on their own a moment after you stop
 // typing; there is no Save button.
 import * as api from '../../api.js';
+import { isLinux } from '../../platform.js';
 import { featuredServer, refreshInstances } from '../../actions.js';
 import { pickIcon } from '../../dialogs/icon-picker.js';
 import { errorText, pickDirectory, pickFile } from '../../tauri.js';
@@ -146,6 +147,10 @@ export function openInstanceSettings(ctx, { panel: initialPanel = 'general', onC
               <span>Java arguments <em>(one per line)</em></span>
               <textarea class="input mono" data-lines="jvmArgs" rows="4" placeholder="-XX:+UseG1GC" spellcheck="false"></textarea>
             </label>
+            ${isLinux ? html`<label class="field">
+              <span>Launch wrapper <em>(blank = the one in Settings)</em></span>
+              <input class="input mono" data-field="launchWrapper" placeholder="e.g. prime-run or gamescope -f --" spellcheck="false">
+            </label>` : ''}
             <div class="field">
               <span class="field-label">Environment variables</span>
               <div class="stack-sm" data-env></div>
@@ -310,6 +315,8 @@ export function openInstanceSettings(ctx, { panel: initialPanel = 'general', onC
     $('[data-field="notes"]').value = draft.notes ?? '';
     $('[data-field="javaPath"]').value = draft.settings.javaPath ?? '';
     $('[data-field="gameDir"]').value = draft.settings.gameDir ?? '';
+    const wrapper = $('[data-field="launchWrapper"]');
+    if (wrapper) wrapper.value = draft.settings.launchWrapper ?? '';
     $('[data-lines="jvmArgs"]').value = (draft.settings.jvmArgs ?? []).join('\n');
     $('[data-lines="gameArgs"]').value = (draft.settings.gameArgs ?? []).join('\n');
     $('[data-num="width"]').value = draft.settings.width;
@@ -333,6 +340,7 @@ export function openInstanceSettings(ctx, { panel: initialPanel = 'general', onC
     next.notes = next.notes?.trim() ? next.notes : null;
     next.settings.javaPath = next.settings.javaPath?.trim() || null;
     next.settings.gameDir = next.settings.gameDir?.trim() || null;
+    next.settings.launchWrapper = next.settings.launchWrapper?.trim() || null;
     next.settings.env = (next.settings.env ?? [])
       .map(([k, v]) => [k.trim(), v])
       .filter(([k]) => k);
@@ -500,7 +508,7 @@ export function openInstanceSettings(ctx, { panel: initialPanel = 'general', onC
     const t = event.target;
     if (t.dataset.field) {
       const key = t.dataset.field;
-      if (key === 'javaPath' || key === 'gameDir') draft.settings[key] = t.value;
+      if (key === 'javaPath' || key === 'gameDir' || key === 'launchWrapper') draft.settings[key] = t.value;
       else draft[key] = t.value;
     } else if (t.dataset.lines) {
       draft.settings[t.dataset.lines] = splitLines(t.value);

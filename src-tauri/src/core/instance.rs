@@ -99,6 +99,9 @@ pub struct InstanceSettings {
     /// Takes part in game settings sync when it's on in Settings (see `options_sync`).
     #[serde(default = "default_true")]
     pub sync_options: bool,
+    /// Linux: a wrapper command for this instance only, replacing the global one (blank: the global one).
+    #[serde(default)]
+    pub launch_wrapper: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -120,6 +123,7 @@ impl Default for InstanceSettings {
             quick_play: QuickPlay::None,
             env: vec![],
             sync_options: true,
+            launch_wrapper: None,
         }
     }
 }
