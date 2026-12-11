@@ -408,14 +408,19 @@ impl InstanceStore {
 
     /// A free folder name (and id) for an instance called `name`: [`folder_name`], then `-2`,
     /// `-3`... if another instance or folder already has it. Compared without case, because
-    /// Windows and macOS folders are. `except` is the instance being renamed, whose own name
-    /// doesn't count as taken.
+    /// Windows and macOS folders are; on Linux too, so a library copied between systems never
+    /// ends up with two folders that differ only in case. `except` is the instance being
+    /// renamed, whose own name doesn't count as taken.
     pub fn free_id(&self, paths: &AppPaths, name: &str, except: Option<&str>) -> String {
         let base = folder_name(name);
+        // Listed once: `exists()` alone is case-sensitive on Linux file systems.
+        let folders: Vec<String> = std::fs::read_dir(paths.instances_dir())
+            .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
         let taken = |candidate: &str| {
             let own = except.is_some_and(|id| id.eq_ignore_ascii_case(candidate));
             !own && (self.instances.iter().any(|i| i.id.eq_ignore_ascii_case(candidate))
-                || paths.instance_dir(candidate).exists())
+                || folders.iter().any(|f| f.eq_ignore_ascii_case(candidate)))
         };
         if !taken(&base) {
             return base;

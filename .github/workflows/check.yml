@@ -1,5 +1,7 @@
-# Builds the launcher's Rust code and runs its tests on every pushed branch, without publishing
-# anything (Release only runs for version tags).
+# Builds the launcher's Rust code and runs its tests on every pushed branch and pull request, without
+# publishing anything (Release only runs for version tags). This repository is the Linux build, so the
+# checks run on Linux only: Windows and macOS runners cost 2x and 10x the Actions minutes of a private
+# repository, and those platforms are still built by Release.
 name: Check
 
 on:
@@ -8,14 +10,24 @@ on:
   pull_request:
 
 jobs:
-  test:
-    runs-on: windows-latest
+  # The tests on the oldest runner the Linux release is built on (ubuntu-22.04, see release.yml), plus
+  # clippy. Clippy only reports for now: the code base has warnings from before the Linux build.
+  linux:
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential file \
+            libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -26,42 +38,6 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib
 
-  # The macOS app is built for Apple Silicon and Intel together and signed (ad hoc); one whose signature
-  # doesn't cover the whole bundle shows up on a Mac as "damaged" and can't be opened. Built without the
-  # updater files (those need the release key), so this runs on any branch.
-  macos:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - name: Build the macOS app
-        run: |
-          npm ci
-          npx tauri build --target universal-apple-darwin --bundles app,dmg -c '{"bundle":{"createUpdaterArtifacts":false}}'
-
-      - name: Check its signature and architectures
-        run: |
-          app=$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' | head -n 1)
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -dv "$app" 2>&1 | grep -E 'Signature|Identifier|Format'
-          archs=$(lipo -archs "$app/Contents/MacOS/"*)
-          echo "Architectures: $archs"
-          echo "$archs" | grep -q x86_64 && echo "$archs" | grep -q arm64
-          ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --lib --all-targets
