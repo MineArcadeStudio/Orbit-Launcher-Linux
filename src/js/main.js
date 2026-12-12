@@ -1,4 +1,6 @@
 // App bootstrap: the top bar, backend events, progress footer, routes.
+// First, so the glass setting is on <html> before anything is drawn.
+import './effects.js';
 import * as api from './api.js';
 import {
   loadSettings,
