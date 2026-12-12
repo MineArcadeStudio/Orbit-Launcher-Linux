@@ -269,17 +269,17 @@ pub async fn prepare_other_launch(app: &AppHandle, state: &State<'_, AppState>, 
         return;
     }
     let result = async {
-        let release = latest_release(state).await?;
-        if pick_asset(&release, &instance.game_version).is_none() {
-            return Ok(());
-        }
+        // The same choice of release as the Orbit Client instance itself: the build that came with the
+        // launcher counts too, so the jar isn't swapped again by the next automatic update.
+        let sources = sources(state).await?;
+        let Some(release) = best(&sources, &instance.game_version) else { return Ok(()) };
         // Fabric API first: Orbit Client without it would crash the game. (Its builds for 1.14 and
         // older are the cosmetics-only client, which doesn't use Fabric API; there is none for
         // Legacy Fabric versions anyway.)
         if needs_fabric_api(&instance.game_version) {
             ensure_fabric_api(app, state, &instance).await?;
         }
-        update_jar_from(app, state, id, &release).await.map(|_| ())
+        update_jar_from(app, state, id, release).await.map(|_| ())
     }
     .await;
     if let Err(error) = result {
