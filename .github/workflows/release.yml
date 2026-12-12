@@ -31,7 +31,9 @@ jobs:
         include:
           - platform: windows-latest
             name: Windows
-          - platform: ubuntu-latest
+          # 22.04 (glibc 2.35), not ubuntu-latest: binaries only run on distros with at least the glibc they
+          # were built against, and 24.04's 2.39 would rule out Debian 12, Ubuntu 22.04 and RHEL 9.
+          - platform: ubuntu-22.04
             name: Linux
           - platform: macos-latest
             name: macOS
@@ -62,7 +64,7 @@ jobs:
             setup
 
       - name: Install Linux system dependencies
-        if: matrix.platform == 'ubuntu-latest'
+        if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget \
@@ -113,7 +115,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           # Windows ships Orbit Setup next to the launcher (tauri.setup.conf.json) for animated updates.
-          args: ${{ matrix.platform == 'ubuntu-latest' && '--bundles deb,rpm,appimage' || matrix.platform == 'macos-latest' && '--target universal-apple-darwin' || '--config src-tauri/tauri.setup.conf.json' }}
+          args: ${{ matrix.platform == 'ubuntu-22.04' && '--bundles deb,rpm,appimage' || matrix.platform == 'macos-latest' && '--target universal-apple-darwin' || '--config src-tauri/tauri.setup.conf.json' }}
           # Point the Windows updater entry at the NSIS installer (per-user, no
           # elevation), which is what the passive install mode expects.
           updaterJsonPreferNsis: true
@@ -125,7 +127,8 @@ jobs:
 
             **Install**
             - **Windows:** `Orbit-Launcher-Setup.exe` (the animated installer), or `Orbit Launcher_*_x64-setup.exe` / the `.msi`.
-            - **Linux:** `Orbit Launcher_*_amd64.AppImage` (`chmod +x` and run), or the `.deb` / `.rpm`.
+            - **Linux:** `Orbit Launcher_*_amd64.AppImage` (`chmod +x` and run; needs `libfuse2`, which Ubuntu 22.04+ and
+              Fedora don't install by default, or run it with `--appimage-extract-and-run`), or the `.deb` / `.rpm`.
             - **macOS (Apple Silicon and Intel):** open `Orbit Launcher_*_universal.dmg` and drag Orbit Launcher
               into Applications. The first time you open it, macOS says it can't check the app: open
               System Settings > Privacy & Security, scroll down and click **Open Anyway** (only needed once).
