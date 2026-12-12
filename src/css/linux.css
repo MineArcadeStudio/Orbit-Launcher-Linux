@@ -1,0 +1,14 @@
+/* Linux only (<html data-platform="linux">, set by js/platform.js). Loaded last.
+
+   The launcher is designed around Segoe UI Variable, which only Windows has. Linux fell back to whatever
+   the distro calls its system font (DejaVu Sans, Noto Sans, Cantarell, ...), all wider, so labels were
+   clipped and buttons ran into each other, differently on every distro. Inter is bundled instead: close
+   to Segoe UI in width, one look everywhere. (SIL Open Font License, assets/fonts/Inter-LICENSE.txt.) */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/InterVariable.woff2') format('woff2');
+}
+:root[data-platform='linux'] { --sans: 'Inter Variable', system-ui, sans-serif; }

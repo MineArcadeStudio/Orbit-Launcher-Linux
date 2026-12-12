@@ -8,7 +8,7 @@ import { store } from '../store.js';
 import { confirmDialog, formatBytes, html, icon, openModal, relativeTime, setHtml, spinner, toast, toastError } from '../ui.js';
 import { checkForUpdates, installUpdate, relaunchApp } from '../updater.js';
 import { getLogs } from '../report.js';
-import { setVoicePrefs, voiceDevices, voicePrefs } from '../party.js';
+import { partySupported, setVoicePrefs, voiceDevices, voicePrefs } from '../party.js';
 import { animateSurface, applyMotion, motionPreference } from '../motion.js';
 import { applyEffects, effectsPreference } from '../effects.js';
 import { isLinux, isWindows } from '../platform.js';
@@ -25,7 +25,8 @@ const PANELS = [
   { id: 'memory', label: 'Memory & JVM', icon: 'monitor', help: 'Default resources' },
   { id: 'storage', label: 'Storage', icon: 'folder', help: 'Files and cache' },
   { id: 'updates', label: 'Updates', icon: 'refresh', help: 'Version status' },
-  { id: 'voice', label: 'Voice chat', icon: 'mic', help: 'Microphone and speakers' },
+  // Party Chat (and so its devices) is Windows-only for now.
+  ...(partySupported() ? [{ id: 'voice', label: 'Voice chat', icon: 'mic', help: 'Microphone and speakers' }] : []),
   { id: 'beta', label: 'Beta & help', icon: 'sparkles', help: 'Betas and bug reports' },
   { id: 'about', label: 'About', icon: 'info', help: 'App information' },
 ];
