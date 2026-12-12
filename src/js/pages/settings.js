@@ -15,6 +15,8 @@ import { isLinux, isWindows } from '../platform.js';
 
 const JAVA_MAJORS = [8, 16, 17, 21, 25];
 const RELEASES_URL = 'https://github.com/MineArcadeStudio/Orbit-Launcher/releases/latest';
+/** Where the Linux packages are published. */
+const LINUX_RELEASES_URL = 'https://github.com/MineArcadeStudio/Orbit-Launcher-Linux/releases';
 const DEFAULT_SERVER = 'farms.minearcade.org';
 
 const PANELS = [
@@ -193,7 +195,7 @@ function mount(root, initialPanel, close) {
         html`
           <div class="settings-rows">
             ${toggle('showSnapshots', 'Show snapshots and betas', 'Include unreleased Minecraft versions in version pickers.')}
-            ${toggle('checkUpdatesOnStart', 'Check for updates on launch', 'Look for a newer Orbit Launcher release when the launcher starts.')}
+            ${store.state.info?.selfUpdating === false ? '' : toggle('checkUpdatesOnStart', 'Check for updates on launch', 'Look for a newer Orbit Launcher release when the launcher starts.')}
             ${toggle('closeOnLaunch', 'Close launcher when game starts', 'Quit Orbit Launcher as soon as Minecraft opens.')}
             ${toggle('keepLauncherOpen', 'Keep launcher open', 'Keep Orbit Launcher available while Minecraft is running. When off, it minimizes instead.')}
             ${toggle('orbitInEveryInstance', 'Orbit Client in every instance', 'Add Orbit Client and Fabric API to Fabric instances on supported Minecraft versions when they launch. Delete or disable it in an instance to keep it out of that one.')}
@@ -358,6 +360,22 @@ function mount(root, initialPanel, close) {
     updates: () => {
       const { status, update, progress, error } = store.state.updater;
       const version = store.state.info?.version ?? 'unknown';
+      // Installed from a Linux package: the package manager owns the files, so the launcher can't
+      // update itself and doesn't pretend to check. Say what is installed and how it is updated.
+      if (store.state.info?.selfUpdating === false) {
+        const build = store.state.info.pacmanBuild;
+        return section(
+          'refresh',
+          'Updates',
+          'How this copy of Orbit Launcher is updated.',
+          html`<p class="small">${build
+              ? html`Installed with pacman: package <b>orbit-launcher ${build}</b>.`
+              : html`Installed from a Linux package: Orbit Launcher <b>${version}</b>.`}</p>
+            <p class="small muted" style="margin-top:8px">Orbit Launcher doesn't update itself here, and it doesn't check for new versions. To update, download a newer package and install it${build ? html` with <code>sudo pacman -U</code> and the file's name` : ' with your package manager'}. Your instances and accounts are kept.</p>
+            <p class="small muted" style="margin-top:8px">Orbit Client still updates by itself when a newer release is out.</p>
+            <p class="tiny muted" style="margin-top:16px">Need a newer package? <a href="${LINUX_RELEASES_URL}" data-open-url="${LINUX_RELEASES_URL}">Browse Linux releases ${icon('external', 'icon-sm')}</a></p>`,
+        );
+      }
       let body;
       if (status === 'downloading' && progress) {
         const percent = progress.total ? Math.round((progress.downloaded / progress.total) * 100) : null;
