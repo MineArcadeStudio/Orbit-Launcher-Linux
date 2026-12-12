@@ -10,7 +10,7 @@
 # installs those instead of downloading the client. Without it, the client comes from GitHub as usual.
 pkgname=orbit-launcher
 pkgver=0.6.11
-pkgrel=1
+pkgrel=2
 pkgdesc="Minecraft launcher with Orbit Client built in"
 arch=('x86_64')
 url="https://github.com/MineArcadeStudio/Orbit-Launcher"
