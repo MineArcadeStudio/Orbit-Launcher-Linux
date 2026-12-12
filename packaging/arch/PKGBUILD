@@ -10,14 +10,15 @@
 # installs those instead of downloading the client. Without it, the client comes from GitHub as usual.
 pkgname=orbit-launcher
 pkgver=0.6.11
-pkgrel=4
+pkgrel=5
 pkgdesc="Minecraft launcher with Orbit Client built in"
 arch=('x86_64')
 url="https://github.com/MineArcadeStudio/Orbit-Launcher"
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'dbus' 'xdg-utils' 'hicolor-icon-theme')
 makedepends=('rust' 'nodejs' 'npm')
-optdepends=('gamemode: Feral GameMode while playing'
+optdepends=('polkit: update Orbit Launcher from inside the app'
+            'gamemode: Feral GameMode while playing'
             'mangohud: performance overlay in game'
             'gst-plugins-good: sounds and video in the launcher')
 # The launcher's own data (instances, Java, accounts) is in ~/.local/share/.orbitlauncher and is

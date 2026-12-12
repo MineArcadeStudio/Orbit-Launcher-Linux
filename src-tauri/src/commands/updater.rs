@@ -13,6 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::commands::pacman_update;
 use crate::error::{LauncherError, Result};
 use crate::state::AppState;
 
@@ -88,17 +89,33 @@ fn newest(a: Result<Option<Update>>, b: Result<Option<Update>>) -> Result<Option
     }
 }
 
-/// Whether this copy of the launcher can replace itself. On Linux only the AppImage can: one
-/// installed from a distro package (pacman, deb, rpm) lives in /usr, belongs to the package manager
-/// and is updated through it, so the launcher doesn't offer updates it could never install.
+/// Whether this copy of the launcher can replace itself. On Linux the AppImage can, and so can a
+/// pacman package (through pacman, see [`pacman_update`]). Other distro packages (deb, rpm) live in
+/// /usr, belong to their package manager and are updated through it, so the launcher doesn't offer
+/// updates it could never install.
 pub fn self_updating() -> bool {
-    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
+    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some() || pacman_update::available()
+}
+
+/// This copy is updated as a pacman package, not by the updater plugin.
+fn through_pacman() -> bool {
+    std::env::var_os("APPIMAGE").is_none() && pacman_update::available()
 }
 
 #[tauri::command]
 pub async fn updater_check(app: AppHandle, state: State<'_, AppState>) -> Result<Option<UpdateInfo>> {
     if !self_updating() {
         return Ok(None);
+    }
+    if through_pacman() {
+        let found = pacman_update::check(&state.http).await?;
+        return Ok(found.map(|package| UpdateInfo {
+            version: package.build,
+            current_version: pacman_update::this_build().unwrap_or_default().to_string(),
+            notes: package.notes,
+            beta: false,
+            downgrade: false,
+        }));
     }
     let beta_tester = state.settings.read().await.beta_tester;
     let current = app.package_info().version.to_string();
@@ -135,7 +152,16 @@ struct Progress {
 /// Returns `"handoff"` then, and the launcher quits a moment later (after its own leaving animation).
 /// Without Orbit Setup (dev builds) the plugin's own installer window does it, as before.
 #[tauri::command]
-pub async fn updater_install(app: AppHandle) -> Result<&'static str> {
+pub async fn updater_install(app: AppHandle, state: State<'_, AppState>) -> Result<&'static str> {
+    if through_pacman() {
+        let events = app.clone();
+        let folder = state.paths.cache_dir().join("updates");
+        pacman_update::install(&state.http, &folder, move |downloaded, total| {
+            let _ = events.emit("updater://progress", Progress { downloaded, total });
+        })
+        .await?;
+        return Ok("installed");
+    }
     let update = PENDING
         .lock()
         .unwrap_or_else(|p| p.into_inner())
