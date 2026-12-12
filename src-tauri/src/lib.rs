@@ -22,6 +22,9 @@ pub const USER_AGENT: &str = concat!("OrbitLauncher/", env!("CARGO_PKG_VERSION")
 
 /// Entry point used by both `main.rs` and mobile targets.
 pub fn run() {
+    // Before anything else: environment changes are only safe while the launcher is single-threaded,
+    // and WebKitGTK reads these when the window is created.
+    let webkit_workarounds = core::webkit::apply();
     let paths = AppPaths::discover();
 
     // Structured logs help users file useful bug reports.
@@ -60,7 +63,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(state)
-        .setup(|app| {
+        .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title("Orbit Launcher");
             }
@@ -77,6 +80,9 @@ pub fn run() {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             );
+            for workaround in &webkit_workarounds {
+                log::info!("WebKitGTK workaround: {workaround}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
