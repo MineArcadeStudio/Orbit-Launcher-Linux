@@ -34,6 +34,9 @@ const FOLDERS = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpac
 /** Discover page type for each filter. */
 const DISCOVER = { mod: 'mod', resourcepack: 'resourcepack', shader: 'shader', datapack: 'datapack' };
 
+/** Simple Voice Chat on Modrinth. */
+const VOICE_CHAT_PROJECT = '9eGKb6K1';
+
 const isContentFile = (path) => /\.(jar|zip)$/i.test(path);
 const displayName = (entry) => entry.title || entry.name.replace(/\.disabled$/i, '');
 
@@ -56,6 +59,9 @@ export function mountContent(pane, ctx) {
   /** Performance mods are published for Fabric and Quilt; other instances don't get the button. */
   const offersPerformance = ['fabric', 'quilt', 'forge', 'neoforge'].includes(ctx.instance?.loader);
   let addingPerformance = false;
+  /** Simple Voice Chat (proximity voice chat) is published for the same loaders. */
+  const offersVoiceChat = offersPerformance;
+  let addingVoiceChat = false;
 
   setHtml(
     pane,
@@ -73,6 +79,7 @@ export function mountContent(pane, ctx) {
           <div class="row-wrap" style="gap:8px">
             <button class="btn btn-ghost btn-icon btn-sm" data-refresh title="Reload">${icon('refresh', 'icon-sm')}</button>
             ${offersPerformance && html`<button class="btn btn-outline btn-sm" data-performance title="Add well-known mods that make Minecraft run faster">${icon('zap', 'icon-sm')} Performance mods</button>`}
+            ${offersVoiceChat && html`<button class="btn btn-outline btn-sm" data-voice-chat title="Add Simple Voice Chat: talk to players near you on servers that have it">${icon('mic', 'icon-sm')} Voice chat</button>`}
             <button class="btn btn-outline btn-sm" data-add>${icon('plus', 'icon-sm')} Add files</button>
             <button class="btn btn-primary btn-sm" data-browse>${icon('compass', 'icon-sm')} <span data-browse-label>Browse mods</span></button>
           </div>
@@ -320,6 +327,44 @@ export function mountContent(pane, ctx) {
   };
 
   /**
+   * Simple Voice Chat in one click: ask, then install it from Modrinth with what it needs. Orbit Client
+   * shows who is talking on its HUD and keeps it apart from Party Chat calls.
+   */
+  async function addVoiceChat() {
+    if (addingVoiceChat) return;
+    const here = (entries ?? []).find((e) => e.projectId === VOICE_CHAT_PROJECT || /^voicechat-.*\.jar(\.disabled)?$/i.test(e.name));
+    if (here) {
+      toast('Simple Voice Chat is already here', {
+        kind: 'info',
+        description: here.enabled ? 'It talks to players near you on servers that have it too.' : 'It is turned off: switch it on in the list below.',
+      });
+      return;
+    }
+    const ok = await confirmDialog({
+      title: 'Add Simple Voice Chat?',
+      message: 'A free mod from Modrinth: talk to the players near you, on servers that have Simple Voice Chat too. It is added to this instance only, and you can turn it off or delete it here afterwards.',
+      details: html`<div>In game, press <strong>V</strong> for its settings. With Orbit Client, the Voice Chat mod shows who is talking, and its microphone pauses while you are in a Party Chat call.</div>`,
+      confirmLabel: 'Add voice chat',
+    });
+    if (!ok || !ctx.alive()) return;
+    const button = pane.querySelector('[data-voice-chat]');
+    addingVoiceChat = true;
+    if (button) button.disabled = true;
+    const toastId = toast('Adding Simple Voice Chat…', { kind: 'loading' });
+    try {
+      await api.modrinth.install(id, VOICE_CHAT_PROJECT);
+      toast('Added Simple Voice Chat', { kind: 'success', id: toastId, description: 'It loads the next time this instance starts.' });
+    } catch (error) {
+      toast("Couldn't add Simple Voice Chat", { kind: 'error', id: toastId, description: errorText(error) });
+    } finally {
+      addingVoiceChat = false;
+      if (button?.isConnected) button.disabled = false;
+      refreshInstances();
+      if (ctx.alive()) loadContent({ quiet: true });
+    }
+  }
+
+  /**
    * Performance mods: say what this instance can get, ask, then add them. Only versions published for
    * this game version and loader are offered, so an old version may get fewer, or none.
    */
@@ -460,6 +505,7 @@ export function mountContent(pane, ctx) {
     }
     if (t.closest('[data-refresh]')) return loadContent();
     if (t.closest('[data-performance]')) return addPerformanceMods();
+    if (t.closest('[data-voice-chat]')) return addVoiceChat();
     if (t.closest('[data-browse]')) {
       return navigate(`/discover/${DISCOVER[filter] ?? 'mod'}?instance=${encodeURIComponent(id)}`);
     }
