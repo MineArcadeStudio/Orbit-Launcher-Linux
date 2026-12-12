@@ -7,3 +7,4 @@ dist-installers/
 setup/target/
 setup/gen/
 src-tauri/binaries/
+/dist/
