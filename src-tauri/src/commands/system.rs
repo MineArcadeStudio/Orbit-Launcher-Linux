@@ -69,6 +69,11 @@ pub struct AppInfo {
     pub gamemode: bool,
     /// Linux: MangoHud is installed (Settings offers its overlay).
     pub mangohud: bool,
+    /// Whether this copy can update itself. False for a Linux package install, which the package
+    /// manager updates: Settings says so instead of offering a check that can never find anything.
+    pub self_updating: bool,
+    /// The pacman package this build was made for, e.g. `0.6.11-4` (set by packaging/arch/PKGBUILD).
+    pub pacman_build: Option<String>,
 }
 
 #[tauri::command]
@@ -85,6 +90,8 @@ pub async fn app_info(state: State<'_, AppState>) -> Result<AppInfo> {
         modrinth_api_url: state.modrinth_base().await,
         gamemode: cfg!(target_os = "linux") && crate::core::linux_launch::find_on_path("gamemoderun").is_some(),
         mangohud: cfg!(target_os = "linux") && crate::core::linux_launch::find_on_path("mangohud").is_some(),
+        self_updating: crate::commands::updater::self_updating(),
+        pacman_build: option_env!("ORBIT_PACMAN_BUILD").map(str::to_string),
     })
 }
 

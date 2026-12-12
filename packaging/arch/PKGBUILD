@@ -10,7 +10,7 @@
 # installs those instead of downloading the client. Without it, the client comes from GitHub as usual.
 pkgname=orbit-launcher
 pkgver=0.6.11
-pkgrel=3
+pkgrel=4
 pkgdesc="Minecraft launcher with Orbit Client built in"
 arch=('x86_64')
 url="https://github.com/MineArcadeStudio/Orbit-Launcher"
@@ -46,6 +46,8 @@ prepare() {
 build() {
   cd "$srcdir/orbit-launcher"
   export CARGO_TARGET_DIR="$srcdir/target"
+  # Shown in Settings > Updates, so you can tell which package is installed.
+  export ORBIT_PACMAN_BUILD="$pkgver-$pkgrel"
   # Just the program: the desktop entry and icons are installed below, and nothing here is signed.
   node scripts/run-tauri.mjs build --no-bundle
 }
