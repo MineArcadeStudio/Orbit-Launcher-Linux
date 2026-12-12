@@ -88,8 +88,18 @@ fn newest(a: Result<Option<Update>>, b: Result<Option<Update>>) -> Result<Option
     }
 }
 
+/// Whether this copy of the launcher can replace itself. On Linux only the AppImage can: one
+/// installed from a distro package (pacman, deb, rpm) lives in /usr, belongs to the package manager
+/// and is updated through it, so the launcher doesn't offer updates it could never install.
+fn self_updating() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
+}
+
 #[tauri::command]
 pub async fn updater_check(app: AppHandle, state: State<'_, AppState>) -> Result<Option<UpdateInfo>> {
+    if !self_updating() {
+        return Ok(None);
+    }
     let beta_tester = state.settings.read().await.beta_tester;
     let current = app.package_info().version.to_string();
     let found = if beta_tester {

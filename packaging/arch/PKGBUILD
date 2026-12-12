@@ -1,0 +1,76 @@
+# Orbit Launcher for Arch Linux and its relatives (CachyOS, EndeavourOS, Manjaro).
+#
+# Built from this checkout, not from a download: run packaging/arch/build.sh (it builds in an Arch
+# container, so the package links against Arch's libraries), or on Arch itself:
+#
+#   cd packaging/arch && makepkg -si
+#
+# ORBIT_CLIENT_JARS: a folder of Orbit Client jars (orbit-client-<version>+<Minecraft version>.jar) to
+# ship with the launcher, and ORBIT_CLIENT_TAG the release they are (e.g. v1.1.12-linux.1). The launcher
+# installs those instead of downloading the client. Without it, the client comes from GitHub as usual.
+pkgname=orbit-launcher
+pkgver=0.6.11
+pkgrel=1
+pkgdesc="Minecraft launcher with Orbit Client built in"
+arch=('x86_64')
+url="https://github.com/MineArcadeStudio/Orbit-Launcher"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'dbus' 'xdg-utils' 'hicolor-icon-theme')
+makedepends=('rust' 'nodejs' 'npm')
+optdepends=('gamemode: Feral GameMode while playing'
+            'mangohud: performance overlay in game'
+            'gst-plugins-good: sounds and video in the launcher')
+# The launcher's own data (instances, Java, accounts) is in ~/.local/share/.orbitlauncher and is
+# never touched by the package.
+options=('!debug' '!lto')
+
+_root="$(realpath "${ORBIT_SOURCE_DIR:-$startdir/../..}")"
+
+pkgver() {
+  sed -n 's/^version = "\(.*\)"/\1/p' "$_root/src-tauri/Cargo.toml" | head -1 | tr '-' '_'
+}
+
+prepare() {
+  # A private copy of the tracked files: the checkout keeps its own node_modules and target.
+  rm -rf "$srcdir/orbit-launcher"
+  mkdir -p "$srcdir/orbit-launcher"
+  if git -C "$_root" ls-files --error-unmatch package.json >/dev/null 2>&1; then
+    (cd "$_root" && git ls-files -z | xargs -0 cp --parents -t "$srcdir/orbit-launcher")
+  else
+    tar -C "$_root" --exclude=./node_modules --exclude=./src-tauri/target --exclude=./dist --exclude=./.git -cf - . | tar -C "$srcdir/orbit-launcher" -xf -
+  fi
+  cd "$srcdir/orbit-launcher"
+  npm ci --no-audit --no-fund
+}
+
+build() {
+  cd "$srcdir/orbit-launcher"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  # Just the program: the desktop entry and icons are installed below, and nothing here is signed.
+  node scripts/run-tauri.mjs build --no-bundle
+}
+
+package() {
+  cd "$srcdir/orbit-launcher"
+  install -Dm755 "$srcdir/target/release/orbit-launcher" "$pkgdir/usr/bin/orbit-launcher"
+  install -Dm644 packaging/arch/orbit-launcher.desktop "$pkgdir/usr/share/applications/orbit-launcher.desktop"
+  install -Dm644 src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/orbit-launcher.png"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/orbit-launcher.png"
+  install -Dm644 "src-tauri/icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/orbit-launcher.png"
+  install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/orbit-launcher.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  if [ -n "${ORBIT_CLIENT_JARS:-}" ]; then
+    local dest="$pkgdir/usr/share/orbit-launcher/orbit-client" jar count=0
+    install -d "$dest"
+    for jar in "$ORBIT_CLIENT_JARS"/orbit-client-*.jar; do
+      case "$jar" in *-sources.jar) continue ;; esac
+      [ -f "$jar" ] || continue
+      install -m644 "$jar" "$dest/"
+      count=$((count + 1))
+    done
+    [ "$count" -gt 0 ] || { echo "ORBIT_CLIENT_JARS has no orbit-client-*.jar"; return 1; }
+    [ -n "${ORBIT_CLIENT_TAG:-}" ] || { echo "Set ORBIT_CLIENT_TAG (e.g. v1.1.12-linux.1)"; return 1; }
+    printf '%s\n' "$ORBIT_CLIENT_TAG" > "$dest/version"
+  fi
+}

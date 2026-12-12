@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit Launcher
+GenericName=Minecraft Launcher
+Comment=Minecraft launcher with Orbit Client built in
+Exec=orbit-launcher
+Icon=orbit-launcher
+Terminal=false
+Categories=Game;
+Keywords=minecraft;orbit;launcher;mods;
+StartupWMClass=orbit-launcher
+StartupNotify=true

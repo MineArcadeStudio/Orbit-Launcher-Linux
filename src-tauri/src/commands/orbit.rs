@@ -32,6 +32,9 @@ pub const PROJECT_ID: &str = "orbit-client";
 const FABRIC_API: &str = "P7dR8mSH";
 const LATEST_RELEASE: &str = "https://api.github.com/repos/MineArcadeStudio/OrbitClient/releases/latest";
 /// Beta builds of Orbit Client, for launchers with Beta tester on.
+/// The Linux build of Orbit Client (tags like `v1.1.12-linux.1`), which Linux launchers prefer over
+/// the plain release of the same version.
+const LINUX_RELEASE: &str = "https://api.github.com/repos/MineArcadeStudio/OrbitClient-Linux/releases/latest";
 const BETA_RELEASE: &str = "https://api.github.com/repos/MineArcadeStudio/Orbit-Client-BETA/releases/latest";
 /// The Orbit icon the launcher ships with, which is also the mod's icon.
 const ICON: &[u8] = include_bytes!("../../icons/128x128.png");
@@ -51,6 +54,75 @@ struct Asset {
     /// `sha256:<hex>`, which GitHub publishes for release assets.
     #[serde(default)]
     digest: Option<String>,
+    /// Set for a jar that came with the launcher's package ([`bundled_release`]): copied, not downloaded.
+    #[serde(skip)]
+    local: Option<std::path::PathBuf>,
+}
+
+/// Where a Linux package keeps the Orbit Client jars it ships (`ORBIT_CLIENT_DIR` overrides it).
+const BUNDLED_DIR: &str = "/usr/share/orbit-launcher/orbit-client";
+
+/// The Orbit Client build that came with the launcher, if its package ships one: the jars in
+/// [`BUNDLED_DIR`], and the release tag in the `version` file next to them. A distro package has these
+/// so that the client it was built with is there from the start, also offline; newer releases still
+/// replace it ([`sources`]). Windows and macOS builds, and the AppImage, have no such folder.
+fn bundled_release() -> Option<Release> {
+    let dir = std::env::var_os("ORBIT_CLIENT_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(BUNDLED_DIR));
+    bundled_release_in(&dir)
+}
+
+fn bundled_release_in(dir: &std::path::Path) -> Option<Release> {
+    let tag_name = std::fs::read_to_string(dir.join("version")).ok()?.trim().to_string();
+    if tag_name.is_empty() {
+        return None;
+    }
+    let mut assets = Vec::new();
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_file() && name.starts_with("orbit-client-") && name.ends_with(".jar") {
+            assets.push(Asset { name, browser_download_url: String::new(), size: meta.len(), digest: None, local: Some(entry.path()) });
+        }
+    }
+    (!assets.is_empty()).then_some(Release { tag_name, assets })
+}
+
+/// Every place a jar can come from right now: the build that came with the launcher, the Linux
+/// build's releases (Linux only; skipped quietly while they can't be read) and the newest release
+/// on GitHub. Fails only when there is none at all.
+async fn sources(state: &AppState) -> Result<Vec<Release>> {
+    let mut found: Vec<Release> = bundled_release().into_iter().collect();
+    if cfg!(target_os = "linux") {
+        match get_json::<Release>(&state.http, LINUX_RELEASE).await {
+            Ok(release) => found.push(release),
+            Err(error) => log::debug!("orbit client: no Linux build release to read: {error}"),
+        }
+    }
+    match latest_release(state).await {
+        Ok(release) => found.push(release),
+        Err(error) if found.is_empty() => return Err(error),
+        Err(error) => log::warn!("orbit client: the release feed failed, using what's here: {error}"),
+    }
+    Ok(found)
+}
+
+/// How new a release is, for choosing between sources: the version number first, then a Linux
+/// build (`v1.1.12-linux.2`) over the plain release of the same number, then the newer build.
+fn rank(tag: &str) -> Option<((u64, u64, u64), bool, semver::Version)> {
+    let version = semver::Version::parse(tag.trim_start_matches('v')).ok()?;
+    let linux = version.pre.as_str().starts_with("linux");
+    Some(((version.major, version.minor, version.patch), linux, version))
+}
+
+/// The release an instance on `game_version` takes its jar from: the newest of `sources` that has
+/// a jar for that version.
+fn best<'a>(sources: &'a [Release], game_version: &str) -> Option<&'a Release> {
+    sources
+        .iter()
+        .filter(|release| pick_asset(release, game_version).is_some())
+        .reduce(|a, b| if rank(&b.tag_name) > rank(&a.tag_name) { b } else { a })
 }
 
 /// What the Home page needs: the managed instance, if any, and its jar version.
@@ -288,14 +360,16 @@ pub async fn orbit_client_update_all(app: AppHandle, state: State<'_, AppState>)
     if tracked.is_empty() {
         return Ok(None);
     }
-    let release = latest_release(&state).await?;
-    let mut updates = OrbitUpdates { version: release.tag_name.clone(), updated: Vec::new(), failed: 0 };
+    let sources = sources(&state).await?;
+    let newest = sources.iter().reduce(|a, b| if rank(&b.tag_name) > rank(&a.tag_name) { b } else { a });
+    let mut updates = OrbitUpdates { version: newest.map(|r| r.tag_name.clone()).unwrap_or_default(), updated: Vec::new(), failed: 0 };
     for instance in tracked {
+        let Some(release) = best(&sources, &instance.game_version) else { continue };
         let mods = game_dir(&state.paths, &instance).join("mods");
-        if !due_for_update(&instance, &mods, &release) || state.is_running(&instance.id).await {
+        if !due_for_update(&instance, &mods, release) || state.is_running(&instance.id).await {
             continue;
         }
-        match update_jar_from(&app, &state, &instance.id, &release).await {
+        match update_jar_from(&app, &state, &instance.id, release).await {
             Ok(Some(_)) => updates.updated.push(instance.name.clone()),
             Ok(None) => {}
             Err(error) => {
@@ -313,8 +387,12 @@ static UPDATING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Download the newest Orbit Client jar if it isn't the one installed. Returns
 /// the new version, or `None` when it was already current.
 pub async fn update_jar(app: &AppHandle, state: &AppState, id: &str) -> Result<Option<String>> {
-    let release = latest_release(state).await?;
-    update_jar_from(app, state, id, &release).await
+    let game_version = state.instances.read().await.get(id)?.game_version.clone();
+    let sources = sources(state).await?;
+    let release = best(&sources, &game_version).ok_or_else(|| {
+        LauncherError::msg(format!("The latest Orbit Client release has no jar for Minecraft {game_version}."))
+    })?;
+    update_jar_from(app, state, id, release).await
 }
 
 async fn update_jar_from(app: &AppHandle, state: &AppState, id: &str, release: &Release) -> Result<Option<String>> {
@@ -341,10 +419,14 @@ async fn update_jar_from(app: &AppHandle, state: &AppState, id: &str, release: &
 
     // A leftover file of the same name (an interrupted update) would be taken as done.
     let _ = std::fs::remove_file(&dest);
-    let spec = DownloadSpec::new(asset.browser_download_url.clone(), &dest)
-        .with_size(asset.size)
-        .with_label("Orbit Client");
-    download_many(state.http.clone(), vec![spec], 1, "install", state.sink(app)).await?;
+    if let Some(local) = &asset.local {
+        std::fs::copy(local, &dest)?;
+    } else {
+        let spec = DownloadSpec::new(asset.browser_download_url.clone(), &dest)
+            .with_size(asset.size)
+            .with_label("Orbit Client");
+        download_many(state.http.clone(), vec![spec], 1, "install", state.sink(app)).await?;
+    }
     if let Some(expected) = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) {
         let actual = format!("{:x}", Sha256::digest(std::fs::read(&dest)?));
         if !actual.eq_ignore_ascii_case(expected) {
@@ -384,7 +466,7 @@ mod tests {
     use super::*;
 
     fn asset(name: &str) -> Asset {
-        Asset { name: name.into(), browser_download_url: format!("https://example.invalid/{name}"), size: 1, digest: None }
+        Asset { name: name.into(), browser_download_url: format!("https://example.invalid/{name}"), size: 1, digest: None, local: None }
     }
 
     fn instance_with(version: &str, file: &str) -> Instance {
@@ -437,6 +519,51 @@ mod tests {
     }
 
     /// Releases carry the mod jar and possibly its sources jar; only the mod jar may be installed.
+    #[test]
+    fn reads_the_client_build_a_package_ships() {
+        let dir = std::env::temp_dir().join(format!("orbit-bundled-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = Holder(dir);
+        assert!(bundled_release_in(dir.path()).is_none(), "no version file");
+        std::fs::write(dir.path().join("version"), "v1.1.12-linux.1\n").unwrap();
+        assert!(bundled_release_in(dir.path()).is_none(), "no jars");
+        std::fs::write(dir.path().join("orbit-client-1.1.12+26.3.jar"), b"jar").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), b"x").unwrap();
+        let release = bundled_release_in(dir.path()).expect("a bundled release");
+        assert_eq!(release.tag_name, "v1.1.12-linux.1");
+        assert_eq!(release.assets.len(), 1);
+        let jar = pick_asset(&release, "26.3").expect("the 26.3 jar");
+        assert_eq!(jar.size, 3);
+        assert!(jar.local.as_deref().is_some_and(|p| p.is_file()));
+        assert!(pick_asset(&release, "1.8.9").is_none(), "other versions come from GitHub");
+        let _ = std::fs::remove_dir_all(dir.path());
+    }
+
+    struct Holder(std::path::PathBuf);
+    impl Holder {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    #[test]
+    fn the_newest_source_wins_and_a_linux_build_beats_the_same_plain_release() {
+        let release = |tag: &str, game: &str| Release { tag_name: tag.into(), assets: vec![asset(&format!("orbit-client-x+{game}.jar"))] };
+        let pick = |sources: &[Release], game: &str| best(sources, game).map(|r| r.tag_name.clone());
+        let sources = [release("v1.1.12-linux.1", "26.3"), release("v1.1.12", "26.3")];
+        assert_eq!(pick(&sources, "26.3").as_deref(), Some("v1.1.12-linux.1"));
+        let sources = [release("v1.1.12-linux.1", "26.3"), release("v1.1.12-linux.2", "26.3"), release("v1.1.12", "26.3")];
+        assert_eq!(pick(&sources, "26.3").as_deref(), Some("v1.1.12-linux.2"));
+        let sources = [release("v1.1.12-linux.1", "26.3"), release("v1.1.13", "26.3")];
+        assert_eq!(pick(&sources, "26.3").as_deref(), Some("v1.1.13"), "a newer plain release replaces the Linux build");
+        let sources = [release("v1.1.12-linux.1", "26.3"), release("v1.1.13-beta.1", "26.3")];
+        assert_eq!(pick(&sources, "26.3").as_deref(), Some("v1.1.13-beta.1"));
+        let sources = [release("v1.1.13-linux.1", "26.3"), release("v1.1.12", "1.8.9")];
+        assert_eq!(pick(&sources, "1.8.9").as_deref(), Some("v1.1.12"), "only releases with a jar for the version count");
+        assert_eq!(pick(&sources, "1.7.10"), None);
+    }
+
     #[test]
     fn picks_the_mod_jar_not_the_sources() {
         let release = Release {
