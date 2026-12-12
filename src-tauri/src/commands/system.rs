@@ -69,8 +69,8 @@ pub struct AppInfo {
     pub gamemode: bool,
     /// Linux: MangoHud is installed (Settings offers its overlay).
     pub mangohud: bool,
-    /// Whether this copy can update itself. False for a Linux package install, which the package
-    /// manager updates: Settings says so instead of offering a check that can never find anything.
+    /// Whether this copy can update itself. False for a Linux package install that only its package
+    /// manager can update (deb, rpm, or pacman without polkit): Settings says so instead of offering a check that can never find anything.
     pub self_updating: bool,
     /// The pacman package this build was made for, e.g. `0.6.11-4` (set by packaging/arch/PKGBUILD).
     pub pacman_build: Option<String>,
@@ -91,7 +91,7 @@ pub async fn app_info(state: State<'_, AppState>) -> Result<AppInfo> {
         gamemode: cfg!(target_os = "linux") && crate::core::linux_launch::find_on_path("gamemoderun").is_some(),
         mangohud: cfg!(target_os = "linux") && crate::core::linux_launch::find_on_path("mangohud").is_some(),
         self_updating: crate::commands::updater::self_updating(),
-        pacman_build: option_env!("ORBIT_PACMAN_BUILD").map(str::to_string),
+        pacman_build: crate::commands::pacman_update::this_build().map(str::to_string),
     })
 }
 

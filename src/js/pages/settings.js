@@ -359,11 +359,12 @@ function mount(root, initialPanel, close) {
 
     updates: () => {
       const { status, update, progress, error } = store.state.updater;
-      const version = store.state.info?.version ?? 'unknown';
-      // Installed from a Linux package: the package manager owns the files, so the launcher can't
-      // update itself and doesn't pretend to check. Say what is installed and how it is updated.
+      const build = store.state.info?.pacmanBuild;
+      // A pacman package is known by its package build (0.6.11-5), and updates as one.
+      const version = build ?? store.state.info?.version ?? 'unknown';
+      // A Linux package the launcher can't update itself (deb, rpm, or pacman without polkit): the
+      // package manager owns the files, so don't pretend to check. Say how it is updated.
       if (store.state.info?.selfUpdating === false) {
-        const build = store.state.info.pacmanBuild;
         return section(
           'refresh',
           'Updates',
@@ -418,7 +419,9 @@ function mount(root, initialPanel, close) {
         'refresh',
         'Updates',
         'Keep Orbit Launcher up to date.',
-        html`${body}<p class="tiny muted" style="margin-top:16px">Need an installer? <a href="${RELEASES_URL}" data-open-url="${RELEASES_URL}">Browse releases ${icon('external', 'icon-sm')}</a></p>`,
+        build
+          ? html`${body}<p class="tiny muted" style="margin-top:16px">Installed with pacman. An update is installed with pacman too, after your system asks for your password. <a href="${LINUX_RELEASES_URL}" data-open-url="${LINUX_RELEASES_URL}">Browse Linux releases ${icon('external', 'icon-sm')}</a></p>`
+          : html`${body}<p class="tiny muted" style="margin-top:16px">Need an installer? <a href="${RELEASES_URL}" data-open-url="${RELEASES_URL}">Browse releases ${icon('external', 'icon-sm')}</a></p>`,
       );
     },
 
