@@ -4,7 +4,7 @@ const running = new WeakMap();
 const active = new Set();
 
 // ---------- Animations setting (Settings > Appearance) ----------
-// 'on' (the default), 'off', or 'system' to follow Windows' "Animation effects". Kept on this computer
+// 'on' (the default), 'off', or 'system' to follow the system's reduced-motion setting (Windows' "Animation effects"). Kept on this computer
 // like the accent colour. While off, <html data-reduce-motion> stills the CSS and these helpers skip.
 const MOTION_KEY = 'orbit.motion';
 const motionListeners = new Set();

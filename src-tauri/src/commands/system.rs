@@ -65,6 +65,10 @@ pub struct AppInfo {
     pub java_dir: String,
     pub cache_dir: String,
     pub modrinth_api_url: String,
+    /// Linux: Feral GameMode's `gamemoderun` is installed (Performance launch uses it).
+    pub gamemode: bool,
+    /// Linux: MangoHud is installed (Settings offers its overlay).
+    pub mangohud: bool,
 }
 
 #[tauri::command]
@@ -79,6 +83,8 @@ pub async fn app_info(state: State<'_, AppState>) -> Result<AppInfo> {
         java_dir: state.paths.java_dir().to_string_lossy().to_string(),
         cache_dir: state.paths.cache_dir().to_string_lossy().to_string(),
         modrinth_api_url: state.modrinth_base().await,
+        gamemode: cfg!(target_os = "linux") && crate::core::linux_launch::find_on_path("gamemoderun").is_some(),
+        mangohud: cfg!(target_os = "linux") && crate::core::linux_launch::find_on_path("mangohud").is_some(),
     })
 }
 

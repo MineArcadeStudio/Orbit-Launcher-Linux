@@ -2,6 +2,7 @@
 // Four short steps over the sky: pick a look, bring instances over from another launcher, sign in, play.
 // Everything can be skipped and done later (Library > Import, Settings, the account button).
 import { importApi } from './api.js';
+import { isWindows } from './platform.js';
 import { applyMotion, motionPreference, motionReduced } from './motion.js';
 import { saveSettings, signIn } from './actions.js';
 import { activeAccount, store } from './store.js';
@@ -83,7 +84,7 @@ export function openOnboarding() {
         <div class="ob-head"><span class="ob-step-icon">${icon('sun')}</span><h2>Pick your look</h2><p>Frosted glass over the mountains, in daylight or at dusk.</p></div>
         <div class="ob-themes">
           ${['dark', 'light', 'system'].map((value) => html`<button class="ob-theme ${theme === value ? 'is-picked' : ''}" data-theme-pick="${value}" aria-pressed="${theme === value}">
-            <span class="theme-swatch is-${value}"></span><b>${value === 'system' ? 'Match Windows' : value === 'dark' ? 'Dark' : 'Light'}</b>${theme === value ? icon('check-circle', 'icon-sm') : ''}</button>`)}
+            <span class="theme-swatch is-${value}"></span><b>${value === 'system' ? (isWindows ? 'Match Windows' : 'Match system') : value === 'dark' ? 'Dark' : 'Light'}</b>${theme === value ? icon('check-circle', 'icon-sm') : ''}</button>`)}
         </div>
         <label class="ob-toggle"><span><b>Animations</b><small>Smooth page changes, snowfall and motion everywhere.</small></span>
           <input type="checkbox" role="switch" data-motion-pick ${motion !== 'off' ? 'checked' : ''} /></label>

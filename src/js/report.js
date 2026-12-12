@@ -1,5 +1,5 @@
 // "Get logs": a zip with the launcher's logs (and an instance's game logs and crash reports),
-// sign-in tokens removed, saved in Downloads and shown in Explorer so it can be dragged
+// sign-in tokens removed, saved in Downloads and shown in the file manager so it can be dragged
 // straight into a bug report on Discord.
 import * as api from './api.js';
 import { errorText } from './tauri.js';

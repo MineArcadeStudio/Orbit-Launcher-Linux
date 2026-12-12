@@ -211,6 +211,12 @@ pub async fn launch(request: LaunchRequest<'_>) -> Result<LaunchedProcess> {
         add_game_gc_flags(&mut jvm_args);
     }
     add_security_flags(&mut jvm_args, runtime.major);
+    if cfg!(target_os = "linux") {
+        super::linux_launch::add_linux_java_flags(&mut jvm_args);
+    }
+    // Orbit Client's in-game account switcher reads the launcher's accounts.json from here, wherever
+    // the data folder is (XDG data dir, ORBIT_LAUNCHER_DATA_DIR, a Flatpak's own folder, ...).
+    jvm_args.push(format!("-Dorbit.launcher.dir={}", paths.root.display()));
 
     let ctx = LaunchContext {
         version: installed.version.clone(),
@@ -240,18 +246,43 @@ pub async fn launch(request: LaunchRequest<'_>) -> Result<LaunchedProcess> {
     let (_program, args) = minecraft::build_command(&ctx)?;
     let java_path = game_java(runtime.as_path());
 
+    // Linux (and other unix): the player's wrapper command, GameMode and MangoHud go in front of java.
+    #[cfg(unix)]
+    let wrapper = super::linux_launch::wrapper_prefix(
+        &settings.launch_wrapper,
+        instance.settings.launch_wrapper.as_deref(),
+        settings.performance_launch && cfg!(target_os = "linux"),
+        settings.mangohud,
+        super::linux_launch::find_on_path,
+    )
+    .map_err(LauncherError::Launch)?;
+    #[cfg(not(unix))]
+    let wrapper: Vec<String> = Vec::new();
+    let (program, arguments) = match wrapper.split_first() {
+        Some((first, rest)) => {
+            let mut arguments = rest.to_vec();
+            arguments.push(java_path.to_string_lossy().to_string());
+            arguments.extend(args.iter().cloned());
+            (PathBuf::from(first), arguments)
+        }
+        None => (java_path.clone(), args.clone()),
+    };
+
     if dry_run {
         return Ok(LaunchedProcess {
             pid: 0,
             log_file: String::new(),
-            command: java_path.to_string_lossy().to_string(),
-            arguments: args,
+            command: program.to_string_lossy().to_string(),
+            arguments,
         });
     }
 
     // ---- 5. spawn --------------------------------------------------------
     sink(Progress::new("launch", "Starting Minecraft…"));
-    if let Err(e) = set_sodium_nvidia_workaround_off(&game_dir, settings.performance_launch) {
+    // Not on Linux: Sodium's NVIDIA workaround there guards against driver crashes as much as it costs
+    // frame rate, so Performance launch leaves it on (and takes back a line it wrote before).
+    let skip_sodium_workaround = settings.performance_launch && !cfg!(target_os = "linux");
+    if let Err(e) = set_sodium_nvidia_workaround_off(&game_dir, skip_sodium_workaround) {
         // Only a frame-rate setting: launch anyway.
         log::warn!("Couldn't update Sodium's NVIDIA workaround setting: {e}");
     }
@@ -266,14 +297,25 @@ pub async fn launch(request: LaunchRequest<'_>) -> Result<LaunchedProcess> {
     if settings.fast_gpu {
         crate::core::gpu::prefer_fast_gpu(&java_path);
     }
-    let mut command = tokio::process::Command::new(&java_path);
+    let mut command = tokio::process::Command::new(&program);
     command
-        .args(&args)
+        .args(&arguments)
         .current_dir(&game_dir)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(Stdio::null());
 
+    // Linux: run on the more powerful card of a hybrid laptop (PRIME offload). A variable the player set
+    // for the launcher or this instance wins.
+    #[cfg(target_os = "linux")]
+    if settings.fast_gpu {
+        use super::linux_launch::{detect_gpus, nvidia_driver_loaded, offload_env};
+        for (key, value) in offload_env(&detect_gpus(), nvidia_driver_loaded()) {
+            if std::env::var_os(key).is_none() {
+                command.env(key, value);
+            }
+        }
+    }
     for (key, value) in &instance.settings.env {
         command.env(key, value);
     }
@@ -306,7 +348,11 @@ pub async fn launch(request: LaunchRequest<'_>) -> Result<LaunchedProcess> {
 
     let mut child = command
         .spawn()
-        .map_err(|e| LauncherError::Launch(format!("Couldn't start Java: {e}")))?;
+        .map_err(|e| LauncherError::Launch(if wrapper.is_empty() {
+            format!("Couldn't start Java: {e}")
+        } else {
+            format!("Couldn't start the launch wrapper `{}`: {e}", program.display())
+        }))?;
 
     let pid = child.id().unwrap_or(0);
     if settings.borderless_game && pid != 0 {
@@ -385,7 +431,7 @@ pub async fn launch(request: LaunchRequest<'_>) -> Result<LaunchedProcess> {
 
     // Strip tokens from the returned argument list before passing to the
     // frontend (they aren't needed for display and shouldn't be exposed).
-    let mut safe_args = args.clone();
+    let mut safe_args = arguments.clone();
     for a in &mut safe_args {
         if !account.access_token.is_empty() && a.contains(&account.access_token) {
             *a = a.replace(&account.access_token, "****");
@@ -408,7 +454,7 @@ pub async fn launch(request: LaunchRequest<'_>) -> Result<LaunchedProcess> {
     Ok(LaunchedProcess {
         pid,
         log_file: log_file.to_string_lossy().to_string(),
-        command: java_path.to_string_lossy().to_string(),
+        command: program.to_string_lossy().to_string(),
         arguments: safe_args,
     })
 }
